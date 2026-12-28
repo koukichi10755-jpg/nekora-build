@@ -3,7 +3,6 @@ import SwiftUI
 /// Home screen — launch flow step 3 (Login → Home → Game Details → Play).
 struct HomeView: View {
     @EnvironmentObject var session: SessionStore
-    @Environment(\.dismiss) private var dismiss
 
     @State private var games: [Game] = []
     @State private var recent: [Game] = []
@@ -23,7 +22,6 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Header: profile + coin balance + settings
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
@@ -47,7 +45,6 @@ struct HomeView: View {
 
                     Divider()
 
-                    // Emote access
                     HStack {
                         Text("Emote").font(.headline)
                         Spacer()
@@ -59,7 +56,6 @@ struct HomeView: View {
                     .padding(.horizontal)
                     .padding(.vertical, 8)
 
-                    // Search bar
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundColor(.secondary)
                         TextField("ゲームを検索 / Search games", text: $searchText)
@@ -69,21 +65,22 @@ struct HomeView: View {
                     .cornerRadius(10)
                     .padding(.horizontal)
 
-                    // Recently played
                     if !recent.isEmpty {
                         SectionView(title: "最近プレイしたゲーム / Recently played") {
                             GameCardRow(games: recent)
                         }
                     }
 
-                    // Recommended
                     SectionView(title: "おすすめゲーム / Recommended") {
                         GameCardRow(games: recommended)
                     }
 
-                    // Full catalog
                     SectionView(title: "ゲーム一覧 / Game list") {
                         GameCardRow(games: filteredGames)
+                    }
+
+                    if isLoading {
+                        ProgressView().frame(maxWidth: .infinity).padding()
                     }
 
                     if let error = error {
@@ -112,21 +109,24 @@ struct HomeView: View {
     }
 
     private func load() async {
-        isLoading = true
-        defer { isLoading = false }
         guard let token = session.token else { return }
+        isLoading = true
+        error = nil
+        defer { isLoading = false }
+
         do {
-            let g = try await APIClient.shared.get("/games", token: token)
-            let allGames = try JSONDecoder().decode([Game].self, from: g)
-            // Server already applies Condo filtering; client defensively drops anything flagged.
-            let safe = allGames.filter { !containsCondoHint($0) }
+            let gamesData = try await APIClient.shared.get("/games", token: token)
+            let gamesResponse = try JSONDecoder().decode(GamesResponse.self, from: gamesData)
+            let safeGames = gamesResponse.games.filter { !containsCondoHint($0) }
+
+            let recentData = try await APIClient.shared.get("/games/recent", token: token)
+            let recentResponse = try JSONDecoder().decode(GamesResponse.self, from: recentData)
+
             await MainActor.run {
-                self.games = safe
-                self.recommended = Array(safe.prefix(6))
+                self.games = safeGames
+                self.recommended = Array(safeGames.prefix(6))
+                self.recent = recentResponse.games.filter { !containsCondoHint($0) }
             }
-            let r = try await APIClient.shared.get("/games/recent", token: token)
-            let recGames = try JSONDecoder().decode([Game].self, from: r)
-            await MainActor.run { self.recent = recGames }
         } catch let e as APIError {
             await MainActor.run { self.error = e.errorDescription ?? e.localizedDescription }
         } catch {
@@ -134,13 +134,14 @@ struct HomeView: View {
         }
     }
 
-    /// Defensive client-side guard: never render a Condo-named game even if the
-    /// server filter missed it (defense in depth).
     private func containsCondoHint(_ g: Game) -> Bool {
         let hay = (g.title + " " + g.description + " " + g.category + " " + g.tags.joined(separator: " ")).lowercased()
-        for kw in ["condo", "condos", "condominium"] where hay.contains(kw) { return true }
-        return false
+        return ["condo", "condos", "condominium"].contains { hay.contains($0) }
     }
+}
+
+private struct GamesResponse: Decodable {
+    let games: [Game]
 }
 
 struct SectionView<Content: View>: View {
@@ -160,9 +161,11 @@ struct GameCardRow: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
-                ForEach(games) { g in NavigationLink(destination: GameDetailView(game: g)) {
-                    GameCard(game: g)
-                } }
+                ForEach(games) { g in
+                    NavigationLink(destination: GameDetailView(game: g)) {
+                        GameCard(game: g)
+                    }
+                }
             }
             .padding(.horizontal)
         }
