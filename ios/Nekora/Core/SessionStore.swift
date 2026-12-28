@@ -63,14 +63,14 @@ final class KeychainService {
         guard let data = try? JSONEncoder().encode(value) else { return }
         delete(service)
         var q = query(for: service)
-        q[kSecValueData] = data
+        q[String(kSecValueData)] = data
         SecItemAdd(q as CFDictionary, nil)
     }
 
     func loadJSON<T: Decodable>(_ service: String, as type: T.Type) -> T? {
         var q = query(for: service)
-        q[kSecReturnData] = kCFBooleanTrue!
-        q[kSecMatchLimit] = kSecMatchLimitOne
+        q[String(kSecReturnData)] = kCFBooleanTrue!
+        q[String(kSecMatchLimit)] = kSecMatchLimitOne
         var item: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess else { return nil }
         guard let data = item as? Data else { return nil }
