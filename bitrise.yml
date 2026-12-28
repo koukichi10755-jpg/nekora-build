@@ -3,7 +3,7 @@ format_version: "20"
 workflows:
   nekora_unsigned:
     title: Nekora iOS unsigned IPA
-    description: Generate the Xcode project, build the iOS app, package an unsigned IPA, and publish it as a generic ZIP artifact.
+    description: Generate the Xcode project, build an unsigned IPA, wrap it in a generic ZIP, and publish the ZIP artifact.
     steps:
       - script@1:
           title: Install XcodeGen
@@ -14,7 +14,7 @@ workflows:
                 xcodegen --version
 
       - script@1:
-          title: Generate project, build, and package IPA
+          title: Generate project, build, and package IPA ZIP
           inputs:
             - content: |-
                 set -euo pipefail
@@ -35,7 +35,9 @@ workflows:
                   build
 
                 APP="$BITRISE_SOURCE_DIR/build/DerivedData/Build/Products/Release-iphoneos/Nekora.app"
-                ARTIFACT="$BITRISE_DEPLOY_DIR/Nekora-unsigned.ipa.zip"
+                PACKAGE_DIR="$BITRISE_DEPLOY_DIR/package"
+                IPA="$PACKAGE_DIR/Nekora-unsigned.ipa"
+                ARTIFACT="$BITRISE_DEPLOY_DIR/Nekora-package.zip"
 
                 test -d "$APP" || { echo "ERROR: Nekora.app was not produced"; exit 1; }
                 test -s "$APP/Nekora" || { echo "ERROR: Nekora executable is missing or empty"; exit 1; }
@@ -43,21 +45,25 @@ workflows:
                 echo "Built app size:"
                 du -sh "$APP"
 
-                mkdir -p "$BITRISE_DEPLOY_DIR/ipa/Payload"
-                ditto "$APP" "$BITRISE_DEPLOY_DIR/ipa/Payload/Nekora.app"
-                cd "$BITRISE_DEPLOY_DIR/ipa"
-                /usr/bin/zip -qry "$ARTIFACT" Payload
+                mkdir -p "$PACKAGE_DIR/Payload"
+                ditto "$APP" "$PACKAGE_DIR/Payload/Nekora.app"
+                cd "$PACKAGE_DIR"
+                /usr/bin/zip -qry "$IPA" Payload
 
-                test -s "$ARTIFACT"
-                ARTIFACT_BYTES=$(/usr/bin/stat -f%z "$ARTIFACT")
-                echo "Unsigned IPA archive size: $ARTIFACT_BYTES bytes"
-                /usr/bin/unzip -t "$ARTIFACT"
+                test -s "$IPA"
+                IPA_BYTES=$(/usr/bin/stat -f%z "$IPA")
+                echo "Unsigned IPA size: $IPA_BYTES bytes"
+                /usr/bin/unzip -t "$IPA"
 
-                if [ "$ARTIFACT_BYTES" -lt 100000 ]; then
-                  echo "ERROR: IPA is unexpectedly small ($ARTIFACT_BYTES bytes)"
+                if [ "$IPA_BYTES" -lt 100000 ]; then
+                  echo "ERROR: IPA is unexpectedly small ($IPA_BYTES bytes)"
                   exit 1
                 fi
 
-                echo "Artifact is an unsigned IPA archive named .ipa.zip so Bitrise uploads it without provisioning-profile inspection."
+                cd "$BITRISE_DEPLOY_DIR"
+                /usr/bin/zip -qry "$ARTIFACT" package/Nekora-unsigned.ipa
+                test -s "$ARTIFACT"
+                /usr/bin/unzip -l "$ARTIFACT"
+                echo "Published generic ZIP contains package/Nekora-unsigned.ipa"
 
       - deploy-to-bitrise-io@2: {}
