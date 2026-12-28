@@ -10,7 +10,10 @@ struct NekoraApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(session)
-                .onAppear { AppDelegate.configureAppearance() }
+                .onAppear {
+                    AppDelegate.configureAppearance()
+                    _ = session.restore()
+                }
         }
     }
 }
