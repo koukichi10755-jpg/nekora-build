@@ -1,0 +1,88 @@
+name: Nekora iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ios-ipa-ci
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-ipa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned iOS IPA
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          cd ios
+          xcodegen generate --spec project.yml
+          test -d Nekora.xcodeproj
+
+      - name: Build unsigned iOS app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/Nekora.xcodeproj \
+            -scheme Nekora \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package and verify IPA
+        run: |
+          set -euo pipefail
+          APP="$GITHUB_WORKSPACE/build/DerivedData/Build/Products/Release-iphoneos/Nekora.app"
+          IPA="$GITHUB_WORKSPACE/build/Nekora-unsigned.ipa"
+
+          test -d "$APP" || { echo "ERROR: Nekora.app was not produced"; exit 1; }
+          test -s "$APP/Nekora" || { echo "ERROR: Nekora executable is missing or empty"; exit 1; }
+
+          echo "Built app size:"
+          du -sh "$APP"
+
+          mkdir -p "$GITHUB_WORKSPACE/build/ipa/Payload"
+          ditto "$APP" "$GITHUB_WORKSPACE/build/ipa/Payload/Nekora.app"
+          cd "$GITHUB_WORKSPACE/build/ipa"
+          /usr/bin/zip -qry "$IPA" Payload
+
+          test -s "$IPA"
+          IPA_BYTES=$(/usr/bin/stat -f%z "$IPA")
+          echo "IPA size: $IPA_BYTES bytes"
+          /usr/bin/unzip -t "$IPA"
+
+          if [ "$IPA_BYTES" -lt 100000 ]; then
+            echo "ERROR: IPA is unexpectedly small ($IPA_BYTES bytes)"
+            exit 1
+          fi
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nekora-unsigned-IPA
+          path: build/Nekora-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

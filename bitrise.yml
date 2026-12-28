@@ -1,0 +1,61 @@
+format_version: "20"
+
+workflows:
+  nekora_unsigned:
+    title: Nekora iOS unsigned IPA
+    description: Generate the Xcode project, build the iOS app, package an unsigned IPA, and publish it as a Bitrise artifact.
+    steps:
+      - script@1:
+          title: Install XcodeGen
+          inputs:
+            - content: |-
+                set -euo pipefail
+                brew install xcodegen
+                xcodegen --version
+
+      - script@1:
+          title: Generate project, build, and package IPA
+          inputs:
+            - content: |-
+                set -euo pipefail
+
+                cd "$BITRISE_SOURCE_DIR/ios"
+                xcodegen generate --spec project.yml
+                test -d Nekora.xcodeproj
+
+                cd "$BITRISE_SOURCE_DIR"
+                xcodebuild \
+                  -project ios/Nekora.xcodeproj \
+                  -scheme Nekora \
+                  -configuration Release \
+                  -sdk iphoneos \
+                  -destination 'generic/platform=iOS' \
+                  -derivedDataPath "$BITRISE_SOURCE_DIR/build/DerivedData" \
+                  CODE_SIGNING_ALLOWED=NO \
+                  build
+
+                APP="$BITRISE_SOURCE_DIR/build/DerivedData/Build/Products/Release-iphoneos/Nekora.app"
+                IPA="$BITRISE_DEPLOY_DIR/Nekora-unsigned.ipa"
+
+                test -d "$APP" || { echo "ERROR: Nekora.app was not produced"; exit 1; }
+                test -s "$APP/Nekora" || { echo "ERROR: Nekora executable is missing or empty"; exit 1; }
+
+                echo "Built app size:"
+                du -sh "$APP"
+
+                mkdir -p "$BITRISE_DEPLOY_DIR/ipa/Payload"
+                ditto "$APP" "$BITRISE_DEPLOY_DIR/ipa/Payload/Nekora.app"
+                cd "$BITRISE_DEPLOY_DIR/ipa"
+                /usr/bin/zip -qry "$IPA" Payload
+
+                test -s "$IPA"
+                IPA_BYTES=$(/usr/bin/stat -f%z "$IPA")
+                echo "IPA size: $IPA_BYTES bytes"
+                /usr/bin/unzip -t "$IPA"
+
+                if [ "$IPA_BYTES" -lt 100000 ]; then
+                  echo "ERROR: IPA is unexpectedly small ($IPA_BYTES bytes)"
+                  exit 1
+                fi
+
+      - deploy-to-bitrise-io@2: {}

@@ -1,0 +1,69 @@
+name: Build macOS DMG
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "macos/**"
+      - ".github/workflows/build-macos-dmg.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="dist/Nekora Swordfight.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp index.html "$APP/Contents/Resources/index.html"
+          xcrun swiftc -O -framework AppKit -framework WebKit macos/NekoraApp.swift -o "$APP/Contents/MacOS/Nekora"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>Nekora</string>
+            <key>CFBundleIdentifier</key><string>com.nekora.swordfight</string>
+            <key>CFBundleName</key><string>Nekora Swordfight</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0.0</string>
+            <key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER}</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$APP/Contents/Info.plist"
+          test -x "$APP/Contents/MacOS/Nekora"
+          codesign --force --deep --sign - "$APP"
+
+      - name: Create DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/dmg
+          cp -R "dist/Nekora Swordfight.app" dist/dmg/
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname "Nekora Swordfight" -srcfolder dist/dmg -ov -format UDZO "dist/Nekora-Swordfight-macOS.dmg"
+          hdiutil verify "dist/Nekora-Swordfight-macOS.dmg"
+          shasum -a 256 "dist/Nekora-Swordfight-macOS.dmg" > "dist/Nekora-Swordfight-macOS.dmg.sha256"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nekora-Swordfight-macOS
+          path: |
+            dist/Nekora-Swordfight-macOS.dmg
+            dist/Nekora-Swordfight-macOS.dmg.sha256
+          if-no-files-found: error
+          retention-days: 30

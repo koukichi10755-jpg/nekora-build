@@ -1,0 +1,55 @@
+workflows:
+  nekora-ios-unsigned:
+    name: Nekora iOS (unsigned IPA)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+      - name: Generate Xcode project
+        script: |
+          set -euo pipefail
+          cd ios
+          xcodegen generate
+          test -d Nekora.xcodeproj
+      - name: Build unsigned iOS app
+        script: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/Nekora.xcodeproj \
+            -scheme Nekora \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$CM_BUILD_DIR/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package and verify unsigned IPA
+        script: |
+          set -euo pipefail
+          APP="$CM_BUILD_DIR/build/DerivedData/Build/Products/Release-iphoneos/Nekora.app"
+          IPA="$CM_BUILD_DIR/build/Nekora-unsigned.ipa"
+          test -d "$APP" || { echo "ERROR: Nekora.app was not produced"; exit 1; }
+          test -s "$APP/Nekora" || { echo "ERROR: Nekora executable is missing or empty"; find "$APP" -maxdepth 2 -type f -print; exit 1; }
+          echo "Built app size:"
+          du -sh "$APP"
+          mkdir -p "$CM_BUILD_DIR/build/ipa/Payload"
+          rm -rf "$CM_BUILD_DIR/build/ipa/Payload/Nekora.app"
+          ditto "$APP" "$CM_BUILD_DIR/build/ipa/Payload/Nekora.app"
+          cd "$CM_BUILD_DIR/build/ipa"
+          rm -f "$IPA"
+          /usr/bin/zip -qry "$IPA" Payload
+          test -s "$IPA"
+          echo "IPA size:"
+          ls -lh "$IPA"
+          echo "IPA contents:"
+          /usr/bin/unzip -l "$IPA"
+          IPA_BYTES=$(/usr/bin/stat -f%z "$IPA")
+          if [ "$IPA_BYTES" -lt 100000 ]; then
+            echo "ERROR: IPA is unexpectedly small ($IPA_BYTES bytes); refusing to publish an incomplete IPA."
+            exit 1
+          fi
+    artifacts:
+      - build/Nekora-unsigned.ipa
