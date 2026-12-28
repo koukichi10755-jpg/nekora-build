@@ -1,0 +1,63 @@
+name: Nekora unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          cd ios
+          xcodegen generate --spec project.yml
+
+      - name: Build unsigned app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/Nekora.xcodeproj \
+            -scheme Nekora \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Nekora.app"
+          OUT="$RUNNER_TEMP/output"
+          IPA="$OUT/Nekora-unsigned.ipa"
+          test -d "$APP"
+          test -s "$APP/Nekora"
+          mkdir -p "$OUT/Payload"
+          ditto "$APP" "$OUT/Payload/Nekora.app"
+          cd "$OUT"
+          /usr/bin/zip -qry "$IPA" Payload
+          test -s "$IPA"
+          BYTES=$(/usr/bin/stat -f%z "$IPA")
+          echo "IPA size: $BYTES bytes"
+          test "$BYTES" -gt 100000
+          /usr/bin/unzip -t "$IPA"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nekora-unsigned-IPA
+          path: ${{ runner.temp }}/output/Nekora-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
