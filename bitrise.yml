@@ -3,7 +3,7 @@ format_version: "20"
 workflows:
   nekora_unsigned:
     title: Nekora iOS unsigned IPA
-    description: Generate the Xcode project, build the iOS app, package an unsigned IPA, and publish it as a Bitrise artifact.
+    description: Generate the Xcode project, build the iOS app, package an unsigned IPA, and publish it as a generic ZIP artifact.
     steps:
       - script@1:
           title: Install XcodeGen
@@ -35,7 +35,7 @@ workflows:
                   build
 
                 APP="$BITRISE_SOURCE_DIR/build/DerivedData/Build/Products/Release-iphoneos/Nekora.app"
-                IPA="$BITRISE_DEPLOY_DIR/Nekora-unsigned.ipa"
+                ARTIFACT="$BITRISE_DEPLOY_DIR/Nekora-unsigned.ipa.zip"
 
                 test -d "$APP" || { echo "ERROR: Nekora.app was not produced"; exit 1; }
                 test -s "$APP/Nekora" || { echo "ERROR: Nekora executable is missing or empty"; exit 1; }
@@ -46,16 +46,18 @@ workflows:
                 mkdir -p "$BITRISE_DEPLOY_DIR/ipa/Payload"
                 ditto "$APP" "$BITRISE_DEPLOY_DIR/ipa/Payload/Nekora.app"
                 cd "$BITRISE_DEPLOY_DIR/ipa"
-                /usr/bin/zip -qry "$IPA" Payload
+                /usr/bin/zip -qry "$ARTIFACT" Payload
 
-                test -s "$IPA"
-                IPA_BYTES=$(/usr/bin/stat -f%z "$IPA")
-                echo "IPA size: $IPA_BYTES bytes"
-                /usr/bin/unzip -t "$IPA"
+                test -s "$ARTIFACT"
+                ARTIFACT_BYTES=$(/usr/bin/stat -f%z "$ARTIFACT")
+                echo "Unsigned IPA archive size: $ARTIFACT_BYTES bytes"
+                /usr/bin/unzip -t "$ARTIFACT"
 
-                if [ "$IPA_BYTES" -lt 100000 ]; then
-                  echo "ERROR: IPA is unexpectedly small ($IPA_BYTES bytes)"
+                if [ "$ARTIFACT_BYTES" -lt 100000 ]; then
+                  echo "ERROR: IPA is unexpectedly small ($ARTIFACT_BYTES bytes)"
                   exit 1
                 fi
+
+                echo "Artifact is an unsigned IPA archive named .ipa.zip so Bitrise uploads it without provisioning-profile inspection."
 
       - deploy-to-bitrise-io@2: {}
