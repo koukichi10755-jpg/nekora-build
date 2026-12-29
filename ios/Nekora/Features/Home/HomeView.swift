@@ -117,7 +117,7 @@ struct HomeView: View {
         do {
             let gamesData = try await APIClient.shared.get("/games", token: token)
             let gamesResponse = try JSONDecoder().decode(GamesResponse.self, from: gamesData)
-            let safeGames = gamesResponse.games.filter { !containsCondoHint($0) }
+            let safeGames = gamesResponse.games.filter { isSwordfightListing($0) && !containsCondoHint($0) }
 
             let recentData = try await APIClient.shared.get("/games/recent", token: token)
             let recentResponse = try JSONDecoder().decode(GamesResponse.self, from: recentData)
@@ -125,13 +125,18 @@ struct HomeView: View {
             await MainActor.run {
                 self.games = safeGames
                 self.recommended = Array(safeGames.prefix(6))
-                self.recent = recentResponse.games.filter { !containsCondoHint($0) }
+                self.recent = recentResponse.games.filter { isSwordfightListing($0) && !containsCondoHint($0) }
             }
         } catch let e as APIError {
             await MainActor.run { self.error = e.errorDescription ?? e.localizedDescription }
         } catch {
             await MainActor.run { self.error = error.localizedDescription }
         }
+    }
+
+    private func isSwordfightListing(_ g: Game) -> Bool {
+        let hay = (g.title + " " + g.description + " " + g.category + " " + g.tags.joined(separator: " ")).lowercased()
+        return hay.contains("swordfight") || hay.contains("sword fight")
     }
 
     private func containsCondoHint(_ g: Game) -> Bool {
